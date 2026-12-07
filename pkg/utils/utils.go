@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -111,9 +110,6 @@ func CreateJID(number string) (string, error) {
 	// Format MX (52) or AR (54) numbers
 	number = formatMXOrARNumber(number)
 
-	// Format BR (55) numbers
-	number = formatBRNumber(number)
-
 	// Add + prefix for international format
 	if !strings.HasPrefix(number, "+") {
 		number = "+" + number
@@ -141,48 +137,6 @@ func formatMXOrARNumber(jid string) string {
 		return countryCode + jid[3:]
 	}
 
-	return jid
-}
-
-// formatBRNumber formats Brazilian (55) numbers according to the mobile number rules
-func formatBRNumber(jid string) string {
-	// Only process if it's exactly 13 digits and starts with "55"
-	if len(jid) != 13 || !strings.HasPrefix(jid, "55") {
-		return jid
-	}
-
-	// Extract DDD (area code) - should be between 11-99 for Brazil
-	ddd := jid[2:4]
-
-	// Convert DDD to integer for validation
-	dddNum, err := strconv.Atoi(ddd)
-	if err != nil {
-		return jid
-	}
-
-	// Brazilian DDD codes are between 11-99, if it's outside this range, it's not Brazil
-	if dddNum < 11 || dddNum > 99 {
-		return jid
-	}
-
-	// Extract the first digit after DDD
-	if len(jid) < 6 {
-		return jid
-	}
-
-	firstDigit := jid[4:5]
-	firstDigitNum, err := strconv.Atoi(firstDigit)
-	if err != nil {
-		return jid
-	}
-
-	// Check if it's a mobile number (9 prefix) and DDD >= 31
-	if firstDigitNum >= 7 && dddNum >= 31 {
-		// Remove the 9 prefix for mobile numbers with DDD >= 31
-		return jid[:4] + jid[5:]
-	}
-
-	// Keep the number as is (landline or special case)
 	return jid
 }
 
