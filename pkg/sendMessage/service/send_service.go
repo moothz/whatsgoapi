@@ -36,6 +36,15 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+const (
+	// Timeouts de envio de mídia. Sem eles, uploads penduram para sempre
+	// quando a conexão whatsmeow está meio-morta (stall de 2026-12-10: uploads
+	// empilharam por mais de 15 minutos e liberaram todos de uma vez com 500),
+	// e o loop de retry nem chega a rodar.
+	mediaUploadTimeout   = 45 * time.Second
+	mediaDownloadTimeout = 30 * time.Second
+)
+
 type SendService interface {
 	SendText(data *TextStruct, instance *instance_model.Instance) (*MessageSendStruct, error)
 	SendLink(data *LinkStruct, instance *instance_model.Instance) (*MessageSendStruct, error)
@@ -937,7 +946,9 @@ func (s *sendService) sendMediaFileWithRetry(data *MediaStruct, fileData []byte,
 			return nil, errors.New("invalid media type")
 		}
 
-		uploaded, err := client.Upload(context.Background(), fileData, uploadType)
+		uploadCtx, uploadCancel := context.WithTimeout(context.Background(), mediaUploadTimeout)
+		uploaded, err := client.Upload(uploadCtx, fileData, uploadType)
+		uploadCancel()
 		if err != nil {
 			return nil, err
 		}
@@ -1089,7 +1100,8 @@ func (s *sendService) sendMediaUrlWithRetry(data *MediaStruct, instance *instanc
 
 		s.loggerWrapper.GetLogger(instance.Id).LogInfo("[%s] Iniciando download da URL: %s", instance.Id, data.Url)
 
-		resp, err := http.Get(data.Url)
+		dlClient := &http.Client{Timeout: mediaDownloadTimeout}
+		resp, err := dlClient.Get(data.Url)
 		if err != nil {
 			return nil, err
 		}
@@ -1175,7 +1187,9 @@ func (s *sendService) sendMediaUrlWithRetry(data *MediaStruct, instance *instanc
 
 		s.loggerWrapper.GetLogger(instance.Id).LogInfo("[%s] Iniciando upload para WhatsApp...", instance.Id)
 		uploadStart := time.Now()
-		uploaded, err := client.Upload(context.Background(), fileData, uploadType)
+		uploadCtx, uploadCancel := context.WithTimeout(context.Background(), mediaUploadTimeout)
+		uploaded, err := client.Upload(uploadCtx, fileData, uploadType)
+		uploadCancel()
 		if err != nil {
 			return nil, err
 		}
@@ -1730,7 +1744,9 @@ func (s *sendService) SendSticker(data *StickerStruct, instance *instance_model.
 		s.loggerWrapper.GetLogger(instance.Id).LogWarn("[%s] Falha ao injetar metadados EXIF no sticker: %v", instance.Id, err)
 	}
 
-	uploaded, err := client.Upload(context.Background(), filedata, whatsmeow.MediaImage)
+	stickerUploadCtx, stickerUploadCancel := context.WithTimeout(context.Background(), mediaUploadTimeout)
+	uploaded, err := client.Upload(stickerUploadCtx, filedata, whatsmeow.MediaImage)
+	stickerUploadCancel()
 	if err != nil {
 		return nil, fmt.Errorf("failed to upload sticker: %v", err)
 	}
@@ -1776,7 +1792,9 @@ func (s *sendService) SendSticker(data *StickerStruct, instance *instance_model.
 			return nil, fmt.Errorf("failed to convert sticker audio to opus: %v", err)
 		}
 
-		audioUploaded, err := client.Upload(context.Background(), audioBytes, whatsmeow.MediaAudio)
+		audioUploadCtx, audioUploadCancel := context.WithTimeout(context.Background(), mediaUploadTimeout)
+		audioUploaded, err := client.Upload(audioUploadCtx, audioBytes, whatsmeow.MediaAudio)
+		audioUploadCancel()
 		if err != nil {
 			return nil, fmt.Errorf("failed to upload sticker audio: %v", err)
 		}
